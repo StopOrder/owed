@@ -120,12 +120,38 @@ export function parseDate(text, baseIso) {
   return null;
 }
 
+/**
+ * The day the quoted words were said: the last full date (with a year) that appears in the source before the quote.
+ * Chat exports stamp every line, emails carry a Date header — so this does not depend on the model.
+ */
+export function dateBefore(source, quote) {
+  const src = norm(source).toLowerCase();
+  const at = src.indexOf(norm(quote).toLowerCase());
+  if (at < 0) return null;
+  const head = src.slice(0, at);
+  const res = [
+    /(\d{4})-(\d{1,2})-(\d{1,2})/g,
+    /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,
+    new RegExp(`${MON}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})`, 'g'),
+  ];
+  let best = null;
+  res.forEach((re, k) => {
+    let m;
+    while ((m = re.exec(head)) !== null) {
+      const d = k === 0 ? iso(+m[1], +m[2], +m[3]) : k === 1 ? iso(+m[3], +m[1], +m[2]) : iso(+m[3], monthNo(m[1]), +m[2]);
+      if (d && (!best || m.index > best.index)) best = { index: m.index, d };
+    }
+  });
+  return best ? best.d : null;
+}
+
 // ---------- verifying what the model extracted ----------
 // ok        the code re-read the same value from the quote
 // check     the quote is in the source, but the code cannot re-read the value (a human confirms)
 // mismatch  the quote says something else — the code's reading replaces the model's
 // noquote   the quote is not in the source — the value is dropped
 // missing   not agreed in this conversation
+const PAY_WORDS = /\b(pay|pays|paid|payment|payments|invoice|invoices|invoiced|due|net|transfer|wire|remit|settle|deposit)\b/i;
 export const FIELDS = [
   { key: 'client', label: 'Client', kind: 'name' },
   { key: 'work', label: 'Scope of work', kind: 'text' },
@@ -156,9 +182,15 @@ export function verifyField(def, f, source, chatDate) {
     return { status: 'check', note: 'Could not re-read an amount from the quote. Please confirm it.' };
   }
   if (def.kind === 'date') {
-    const d = parseDate(q, chatDate);
+    const base = dateBefore(source, q) || chatDate;
+    // A payment date must come from words about paying — not from the delivery deadline.
+    if (def.key === 'due_date' && !PAY_WORDS.test(q)) return { status: 'noquote', note: 'The quote does not talk about payment, so this date was dropped.' };
+    const d = parseDate(q, base);
     if (d && d === v) return { status: 'ok', note: 'Code re-read the same date from the quote.' };
+    if (d && !isIso(v)) return { status: 'ok', note: 'Code read this date from the quote.', codeValue: d };
     if (d) return { status: 'mismatch', note: `Read by code, the quote means ${longDate(d)}. Using that.`, codeValue: d };
+    // Code cannot read a date from the quote. Keep the model's date only if it is at least plausible.
+    if (!isIso(v) || (base && Math.abs(daysBetween(base, v)) > 730)) return { status: 'noquote', note: 'No readable date in the quote, so this value was dropped.' };
     return { status: 'check', note: 'The quote sets the date by a condition. Please confirm the computed date.' };
   }
   if (def.kind === 'rate') {
@@ -178,7 +210,8 @@ export function verifyExtraction(ext, source) {
     const r = verifyField(def, f, source, chatDate);
     let value = f.value;
     if (r.status === 'noquote' || r.status === 'missing') value = null;
-    if (r.status === 'mismatch' && r.codeValue !== undefined) value = r.codeValue;
+    if (r.codeValue !== undefined && (r.status === 'mismatch' || r.status === 'ok')) value = r.codeValue;
+    if (def.kind === 'date' && value !== null && !isIso(value)) value = null; // never let an unreadable date through
     if (def.kind === 'money' && r.currency) currency = r.currency;
     return { key: def.key, label: def.label, kind: def.kind, aiValue: f.value, value, quote: r.quote || f.quote || '', status: r.status, note: r.note };
   });

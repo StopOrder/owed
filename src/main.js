@@ -18,7 +18,7 @@ const store = {
 const S = {
   text: '', sampleId: null, privateMode: localStorage.getItem('owed.private') === '1', cloudOk: false,
   busy: '', error: '', result: null, // result: { rows, currency, source, ms, model, chatDate }
-  jobs: store.load(), remindId: null, remind: null, tone: 'friendly', sync: 'local', transcript: null,
+  jobs: store.load(), remindId: null, remind: null, tone: 'friendly', sync: 'local', transcript: null, imageUrl: '',
 };
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,7 +59,7 @@ function routeLine() {
   const n = `${chars.toLocaleString('en-US')} characters`;
   if (plan.route === 'device') return `<span class="route">${ICON.device.replace('<svg', '<svg width="16" height="16"')}<span><b>Will be read on this device.</b> ${n} · nothing leaves your browser</span></span>`;
   if (plan.route === 'cloud') return `<span class="route">${ICON.cloud.replace('<svg', '<svg width="16" height="16"')}<span><b>Will be read by the cloud model.</b> ${n}</span></span>`;
-  return `<span class="route"><span><b>Needs your choice.</b> ${n}</span></span>`;
+  return `<span class="route"><span><b>${plan.needsConsent ? 'Needs your choice.' : 'Not read.'}</b> ${n}</span></span>`;
 }
 function consentNotice() {
   const chars = S.text.trim().length;
@@ -86,7 +86,7 @@ function sourceCard() {
       <button class="chip" data-act="pick">Your screenshot…</button>
       <input type="file" id="file" accept="image/png,image/jpeg" hidden>
     </div>
-    <textarea class="src" id="src" spellcheck="false" placeholder="[10/06/2026, 2:34 PM] Sam: Ok, I can do $1,500 for that.&#10;[10/06/2026, 2:50 PM] Dana: We will pay on the 10th of next month…">${esc(S.text)}</textarea>
+    <div class="srcrow">${S.imageUrl ? `<img class="shot" src="${S.imageUrl}" alt="The screenshot being read">` : ''}<textarea class="src" id="src" spellcheck="false" placeholder="[10/06/2026, 2:34 PM] Sam: Ok, I can do $1,500 for that.&#10;[10/06/2026, 2:50 PM] Dana: We will pay on the 10th of next month…">${esc(S.text)}</textarea></div>
     ${S.transcript ? `<div class="row">${sourceBadge(S.transcript.source, S.transcript.ms, S.transcript.source === AI.InferenceSource.ON_DEVICE ? 'Gemini Nano' : remote.cloud_model).replace('Read on', 'Screenshot read on').replace('Read in', 'Screenshot read in')}<span class="route">Check the text above, then read the terms.</span></div>` : ''}
     <div id="consent-slot">${consentNotice()}</div>
     ${S.error ? `<div class="notice bad" id="error"><div class="grow">${esc(S.error)}</div></div>` : ''}
@@ -262,11 +262,16 @@ async function doExtract() {
   if (plan.route === 'blocked') return;
   S.busy = 'extract'; S.error = ''; S.result = null; render();
   try {
-    let r = await AI.extractTerms(text, plan.mode);
+    const r = await AI.extractTerms(text, plan.mode);
     let v = C.verifyExtraction(r.extraction, text);
-    if (v.rows.find((x) => x.key === 'amount').status === 'noquote') { // no usable evidence for the price: ask once more
-      r = await AI.extractTerms(text, plan.mode);
-      v = C.verifyExtraction(r.extraction, text);
+    // Second pass: a field the first answer left without evidence is asked for again, on its own.
+    for (const row of v.rows) {
+      if (!AI.canRefine(row.key) || !['missing', 'noquote'].includes(row.status)) continue;
+      try {
+        const f = await AI.refineField(text, row.key, plan.mode);
+        r.ms += f.ms;
+        if (f.field.value !== null) { r.extraction[row.key] = f.field; v = C.verifyExtraction(r.extraction, text); }
+      } catch (e) { console.warn('[owed] refine failed', row.key, e); }
     }
     S.result = { ...v, source: r.source, ms: r.ms, model: r.model };
   } catch (e) {
@@ -286,6 +291,8 @@ async function doImage(file) {
   if (!file || S.busy) return;
   if (!/^image\/(png|jpeg)$/.test(file.type)) { S.error = 'Screenshots must be PNG or JPEG.'; return render(); }
   const mode = S.privateMode ? 'only_on_device' : 'prefer_on_device';
+  if (S.imageUrl) URL.revokeObjectURL(S.imageUrl);
+  S.imageUrl = URL.createObjectURL(file); S.text = ''; S.sampleId = null;
   S.busy = 'image'; S.error = ''; S.result = null; S.transcript = null; render();
   try {
     const r = await AI.transcribeImage(file, mode);
@@ -305,7 +312,7 @@ function addJob() {
   job.created = new Date().toISOString();
   job.source = R.source;
   S.jobs.unshift(job); store.save(S.jobs); pushJob(job);
-  S.result = null; S.text = ''; S.sampleId = null; S.transcript = null;
+  S.result = null; S.text = ''; S.sampleId = null; S.transcript = null; S.imageUrl = '';
   render();
   const el = document.querySelector(`[data-job="${job.id}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -331,8 +338,8 @@ document.addEventListener('click', (ev) => {
   const act = b.dataset.act;
   const jobEl = b.closest('[data-job]');
   const id = jobEl && jobEl.dataset.job;
-  if (act === 'sample') { const s = SAMPLES.find((x) => x.id === b.dataset.id); S.text = s.text; S.sampleId = s.id; S.result = null; S.error = ''; S.cloudOk = false; S.transcript = null; render(); }
-  else if (act === 'long') { S.text = longThread(); S.sampleId = null; S.result = null; S.error = ''; S.cloudOk = false; S.transcript = null; render(); }
+  if (act === 'sample') { const s = SAMPLES.find((x) => x.id === b.dataset.id); S.text = s.text; S.sampleId = s.id; S.result = null; S.error = ''; S.cloudOk = false; S.transcript = null; S.imageUrl = ''; render(); }
+  else if (act === 'long') { S.text = longThread(); S.sampleId = null; S.result = null; S.error = ''; S.cloudOk = false; S.transcript = null; S.imageUrl = ''; render(); }
   else if (act === 'pick') $('#file').click();
   else if (act === 'shot') fetch('/sample-screenshot.png').then((r) => r.blob()).then((b) => doImage(new File([b], 'sample-screenshot.png', { type: 'image/png' })));
   else if (act === 'prepare') AI.prepareDevice();

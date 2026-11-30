@@ -60,9 +60,6 @@ Never include any number, amount, date or count. Plain text, one sentence each, 
 const sentenceCloudSchema = Schema.object({ properties: { open: Schema.string(), close: Schema.string() } });
 const sentenceDeviceSchema = { type: 'object', properties: { open: { type: 'string' }, close: { type: 'string' } }, required: ['open', 'close'], additionalProperties: false };
 
-// Extraction should be repeatable, not creative: ask the on-device model for its most predictable sampling.
-const PREDICTABLE = { samplingMode: 'most-predictable' };
-
 function hybridModel(mode, system, cloudResponseSchema, deviceResponseSchema, withImage) {
   return getGenerativeModel(ai, {
     mode,
@@ -73,7 +70,6 @@ function hybridModel(mode, system, cloudResponseSchema, deviceResponseSchema, wi
     },
     onDeviceParams: {
       createOptions: {
-        ...PREDICTABLE,
         initialPrompts: [{ role: 'system', content: system }],
         expectedInputs: withImage ? [{ type: 'text', languages: ['en'] }, { type: 'image' }] : [{ type: 'text', languages: ['en'] }],
         expectedOutputs: [{ type: 'text', languages: ['en'] }],
@@ -88,7 +84,6 @@ function textModel(mode, system, withImage) {
     inCloudParams: { model: remote.cloud_model, systemInstruction: system, generationConfig: { temperature: 0 } },
     onDeviceParams: {
       createOptions: {
-        ...PREDICTABLE,
         initialPrompts: [{ role: 'system', content: system }],
         expectedInputs: withImage ? [{ type: 'text', languages: ['en'] }, { type: 'image' }] : [{ type: 'text', languages: ['en'] }],
         expectedOutputs: [{ type: 'text', languages: ['en'] }],
@@ -173,7 +168,7 @@ async function run(model, request) {
   for (let attempt = 0; ; attempt += 1) {
     try { result = await model.generateContent(request); break; } catch (e) {
       // Chrome occasionally refuses a new on-device session while the previous one is still being released.
-      if (attempt >= 3 || !/InvalidStateError|unable to create a session/i.test(`${e && e.name} ${e && e.message}`)) throw e;
+      if (attempt >= 3 || !/InvalidStateError|UnknownError|unable to create a session/i.test(`${e && e.name} ${e && e.message}`)) throw e;
       await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
     }
   }
@@ -185,6 +180,35 @@ export async function extractTerms(text, mode) {
   const model = hybridModel(mode, EXTRACT_SYSTEM, cloudSchema, deviceSchema, false);
   const r = await run(model, `Conversation:\n"""\n${text}\n"""\nReturn the JSON.`);
   return { extraction: sanitize(parseJson(r.text)), source: r.source, ms: r.ms, model: r.source === InferenceSource.ON_DEVICE ? 'Gemini Nano' : remote.cloud_model };
+}
+
+// Small models sometimes skip a field in a long answer. A second, single-question pass recovers it.
+const FOCUS = {
+  amount: 'the final price that both sides agreed on, as a plain number (if it was negotiated, the last accepted price)',
+  due_date: 'the date on which the client will pay, as YYYY-MM-DD',
+  delivery_date: 'the date on which the work is delivered, as YYYY-MM-DD',
+};
+const focusCloudSchema = Schema.object({ properties: { value: Schema.string(), quote: Schema.string() } });
+const focusDeviceSchema = { type: 'object', properties: { value: { type: 'string' }, quote: { type: 'string' } }, required: ['value', 'quote'], additionalProperties: false };
+export const canRefine = (key) => key in FOCUS;
+
+/** Ask for one field only. Returns { value, quote } in the same shape as sanitize(). */
+export async function refineField(text, key, mode) {
+  const system = `You answer one question about a conversation between a freelancer and a client.
+Find ${FOCUS[key]}.
+"quote" must be the exact words from the conversation that state it, copied character for character (one short phrase).
+Resolve relative dates from the date of the message that says them. If it was never stated, return "" for both.`;
+  const model = hybridModel(mode, system, focusCloudSchema, focusDeviceSchema, false);
+  const r = await run(model, `Conversation:\n"""\n${text}\n"""\nReturn JSON with "value" and "quote".`);
+  const o = parseJson(r.text);
+  const raw = typeof o.value === 'string' ? o.value.trim() : String(o.value == null ? '' : o.value);
+  let value = null;
+  if (key === 'amount') { const n = Number(raw.replace(/[^0-9.]/g, '')); value = Number.isFinite(n) && n > 0 ? n : null; }
+  else value = ISO.test(raw) ? raw : null;
+  const quote = str(o.quote, 240) || '';
+  // A date the model could not format is still useful if it quoted the right words: code reads the date from the quote.
+  if (value === null && quote && key !== 'amount') value = 'unreadable';
+  return { field: { value, quote: value === null ? '' : quote }, source: r.source, ms: r.ms };
 }
 
 /** Turn a screenshot of a chat into text, so the quotes can be verified against it. */

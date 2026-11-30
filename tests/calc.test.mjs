@@ -39,6 +39,29 @@ test('verify: quote must exist; code reading beats the model', () => {
   assert.equal(C.verifyField(due, { value: null, quote: '' }, src, '2026-10-06').status, 'missing');
 });
 
+test('date context comes from the source, not the model', () => {
+  const src = '[10/06/2026, 2:50 PM] Dana: We will pay on the 10th of next month\n[10/24/2026, 5:58 PM] Sam: sent';
+  assert.equal(C.dateBefore(src, 'We will pay on the 10th of next month'), '2026-10-06');
+  const due = C.FIELDS.find((f) => f.key === 'due_date');
+  // the model gave no chat date and an unreadable value: code still resolves the date from the quote
+  const r = C.verifyField(due, { value: 'unreadable', quote: 'We will pay on the 10th of next month' }, src, null);
+  assert.equal(r.codeValue, '2026-11-10');
+  assert.equal(r.status, 'ok');
+  const v = C.verifyExtraction({ chat_date: null, due_date: { value: 'unreadable', quote: 'We will pay on the 10th of next month' } }, src);
+  assert.equal(v.rows.find((x) => x.key === 'due_date').value, '2026-11-10');
+  assert.equal(C.dateBefore('Date: November 12, 2026\nOur finance team pays invoices on December 15.', 'pays invoices on December 15'), '2026-11-12');
+});
+
+test('a delivery deadline is not accepted as the payment date; implausible dates are dropped', () => {
+  const src = '[11/18/2026, 9:27 AM] Marco: we need it by Dec 4 for the trade fair\n[11/18/2026, 9:40 AM] Marco: payment goes out when accounting approves';
+  const due = C.FIELDS.find((f) => f.key === 'due_date');
+  const del = C.FIELDS.find((f) => f.key === 'delivery_date');
+  assert.equal(C.verifyField(due, { value: '2026-12-04', quote: 'we need it by Dec 4 for the trade fair' }, src, null).status, 'noquote');
+  assert.equal(C.verifyField(del, { value: '2026-12-04', quote: 'we need it by Dec 4 for the trade fair' }, src, null).status, 'ok');
+  assert.equal(C.verifyField(del, { value: '1024-06-24', quote: 'for the trade fair' }, src, null).status, 'noquote');
+  assert.equal(C.verifyField(due, { value: '2026-12-20', quote: 'payment goes out when accounting approves' }, src, null).status, 'check');
+});
+
 test('status: waiting, overdue with agreed late fee, paid', () => {
   const job = { amount: 1500, due_date: '2026-11-10', late_fee: 1.5, paid: 0, currency: 'USD' };
   assert.equal(C.jobStatus(job, '2026-11-10').state, 'waiting');
