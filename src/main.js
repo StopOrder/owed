@@ -6,7 +6,7 @@ import './styles.css';
 import * as C from './calc.js';
 import { SAMPLES } from './samples.js';
 import * as AI from './ai.js';
-import { remote, remoteReady, startSync, onSync, pushJob, removeJob, pullJobs } from './firebase.js';
+import { remote, remoteReady, startSync, onSync, pushJob, removeJob, pullJobs, setSyncEnabled, remoteCount } from './firebase.js';
 
 // ---------- state ----------
 const params = new URLSearchParams(location.search);
@@ -46,9 +46,10 @@ function devicePill() {
   return '<span class="pill cloud" id="device-pill" title="On-device AI needs Chrome on desktop with Gemini Nano. Owed falls back to the cloud model."><i class="dot"></i>No on-device AI here · cloud fallback</span>';
 }
 function syncPill() {
-  return S.sync === 'synced'
-    ? '<span class="pill ok" title="Only the verified terms are synced with Firestore. The conversation text stays in this browser."><i class="dot"></i>Ledger synced</span>'
-    : '<span class="pill off" title="The ledger is kept in this browser."><i class="dot"></i>Ledger on this device</span>';
+  if (S.sync === 'synced') return '<span class="pill ok" data-sync="synced" title="Only the verified terms are synced with Firestore. The conversation text is never stored there. Private mode turns sync off."><i class="dot"></i>Ledger synced</span>';
+  if (S.sync === 'private') return '<span class="pill off" data-sync="private" title="Private mode: the ledger is not synced, and the copy that was synced before has been deleted from Firestore."><i class="dot"></i>On this device only · sync off</span>';
+  if (S.sync === 'removing') return '<span class="pill busy" data-sync="removing" title="Private mode: deleting the copy of the ledger that was synced before."><i class="dot"></i>Removing synced copy…</span>';
+  return '<span class="pill off" data-sync="local" title="The ledger is kept in this browser."><i class="dot"></i>Ledger on this device</span>';
 }
 
 // ---------- step 1: source ----------
@@ -57,7 +58,7 @@ function routeLine() {
   if (!chars) return '<span class="route">Paste a chat or email, drop a screenshot, or try a sample.</span>';
   const plan = AI.planRoute({ chars, privateMode: S.privateMode, allowCloud: S.cloudOk });
   const n = `${chars.toLocaleString('en-US')} characters`;
-  if (plan.route === 'device') return `<span class="route">${ICON.device.replace('<svg', '<svg width="16" height="16"')}<span><b>Will be read on this device.</b> ${n} · nothing leaves your browser</span></span>`;
+  if (plan.route === 'device') return `<span class="route">${ICON.device.replace('<svg', '<svg width="16" height="16"')}<span><b>Will be read on this device.</b> ${n} · the conversation stays in your browser</span></span>`;
   if (plan.route === 'cloud') return `<span class="route">${ICON.cloud.replace('<svg', '<svg width="16" height="16"')}<span><b>Will be read by the cloud model.</b> ${n}</span></span>`;
   return `<span class="route"><span><b>${plan.needsConsent ? 'Needs your choice.' : 'Not read.'}</b> ${n}</span></span>`;
 }
@@ -116,7 +117,7 @@ function resultCard() {
   if (!R) {
     return `<section class="card" id="card-how"><span class="step">How it works</span>
       <div class="how">
-        <div><b>1 · Read privately</b>Gemini Nano reads the conversation inside your browser. The cloud model is only a fallback, and only with your say-so.</div>
+        <div><b>1 · Read privately</b>Gemini Nano reads the conversation inside your browser. The cloud model is only a fallback — a long thread goes there only with your say-so, and Private mode turns it off.</div>
         <div><b>2 · Trust nothing</b>The model must quote the exact words behind every value. Code re-reads each amount and date from that quote.</div>
         <div><b>3 · Get paid</b>Verified terms go on your ledger. When a payment is late, Owed writes the reminder — the numbers come from code, never from the model.</div>
       </div></section>`;
@@ -214,7 +215,7 @@ function render() {
       <div class="brand"><img src="/favicon.svg" alt="">Owed</div>
       <div class="grow"></div>
       <span id="device-slot">${devicePill()}</span>
-      <label class="switch" title="When on, nothing is ever sent to the cloud model."><input type="checkbox" id="private" ${S.privateMode ? 'checked' : ''}>Private mode</label>
+      <label class="switch" title="When on, nothing is sent to the cloud model and the ledger is not synced — it stays on this device."><input type="checkbox" id="private" ${S.privateMode ? 'checked' : ''}>Private mode</label>
     </header>
     <div class="lead">
       <h1>You agreed on it in a chat.<br><em>Owed makes sure you get paid.</em></h1>
@@ -357,7 +358,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.id === 'src') { S.text = ev.target.value; S.sampleId = null; S.cloudOk = false; refreshRoute(); }
 });
 document.addEventListener('change', (ev) => {
-  if (ev.target.id === 'private') { S.privateMode = ev.target.checked; localStorage.setItem('owed.private', S.privateMode ? '1' : '0'); S.cloudOk = false; render(); }
+  if (ev.target.id === 'private') { S.privateMode = ev.target.checked; localStorage.setItem('owed.private', S.privateMode ? '1' : '0'); S.cloudOk = false; render(); setSyncEnabled(!S.privateMode); if (!S.privateMode) S.jobs.forEach((j) => pushJob(j)); }
   if (ev.target.id === 'file') doImage(ev.target.files[0]);
 });
 document.addEventListener('dragover', (ev) => { if (ev.target.id === 'src') { ev.preventDefault(); ev.target.classList.add('drag'); } });
@@ -378,7 +379,9 @@ AI.onDevice(() => { const slot = $('#device-slot'); if (slot) slot.innerHTML = d
 AI.checkDevice();
 remoteReady.then(() => { if (!S.busy && document.activeElement.id !== 'src') render(); });
 onSync((s) => { S.sync = s.state; const h = document.querySelector('.ledger-head'); if (h) h.innerHTML = `<h2>Ledger</h2>${syncPill()}`; });
+setSyncEnabled(!S.privateMode);
 startSync().then(async () => {
+  if (S.privateMode) return; // Private mode: nothing is pulled or pushed; the synced copy is deleted in firebase.js
   const remoteJobs = await pullJobs();
   if (!remoteJobs) return;
   const have = new Set(S.jobs.map((j) => j.id));
@@ -387,4 +390,4 @@ startSync().then(async () => {
   S.jobs.forEach((j) => { if (!remoteJobs.find((r) => r.id === j.id)) pushJob(j); });
   if (changed) { store.save(S.jobs); if (!S.busy && document.activeElement.id !== 'src') render(); }
 });
-window.__owed = { S, AI, C, remote };
+window.__owed = { S, AI, C, remote, remoteCount };
