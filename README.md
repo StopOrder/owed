@@ -5,7 +5,7 @@
 Paste a client conversation. Owed reads the agreed terms **on your device** with Gemini Nano, checks every number against the original words, and keeps a ledger that tells you the day a payment is late — then writes the reminder for you.
 
 - Live app: https://owed-ledger.vercel.app (Chrome on desktop for on-device AI; any browser gets the cloud fallback)
-- Demo video (under 3 minutes): https://youtu.be/JefAnCBPTDI
+- Demo video (under 3 minutes): https://youtu.be/z1SilmHUhRY
 - Built for [#BuildHybridAI 2026](https://firebasehybridaihackathon.devpost.com/) — platform: **Web (Chrome)**
 
 ## The problem
