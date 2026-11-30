@@ -263,14 +263,14 @@ async function doExtract() {
   S.busy = 'extract'; S.error = ''; S.result = null; render();
   try {
     const r = await AI.extractTerms(text, plan.mode);
-    let v = C.verifyExtraction(r.extraction, text);
+    let v = C.verifyExtraction(r.extraction, text, TODAY);
     // Second pass: a field the first answer left without evidence is asked for again, on its own.
     for (const row of v.rows) {
       if (!AI.canRefine(row.key) || !['missing', 'noquote'].includes(row.status)) continue;
       try {
         const f = await AI.refineField(text, row.key, plan.mode);
         r.ms += f.ms;
-        if (f.field.value !== null) { r.extraction[row.key] = f.field; v = C.verifyExtraction(r.extraction, text); }
+        if (f.field.value !== null) { r.extraction[row.key] = f.field; v = C.verifyExtraction(r.extraction, text, TODAY); }
       } catch (e) { console.warn('[owed] refine failed', row.key, e); }
     }
     S.result = { ...v, source: r.source, ms: r.ms, model: r.model };

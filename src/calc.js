@@ -208,8 +208,13 @@ export function verifyField(def, f, source, chatDate) {
 }
 
 /** Verify a whole extraction. Values without evidence in the source are emptied. */
-export function verifyExtraction(ext, source) {
-  const chatDate = ext && ext.chat_date;
+export function verifyExtraction(ext, source, today) {
+  // The model's idea of "when was this chat" is only trusted if that year is written in the text.
+  // A conversation with no year in it (a screenshot, a short note) is read as happening today.
+  let chatDate = ext && ext.chat_date;
+  const year = isIso(chatDate) ? chatDate.slice(0, 4) : '';
+  const yearInText = year && (String(source).includes(year) || new RegExp(`\\b\\d{1,2}/\\d{1,2}/${year.slice(2)}\\b`).test(String(source)));
+  if (!yearInText) chatDate = isIso(today) ? today : (isIso(chatDate) ? chatDate : null);
   let currency = 'USD';
   const rows = FIELDS.map((def) => {
     const f = (ext && ext[def.key]) || { value: null, quote: '' };

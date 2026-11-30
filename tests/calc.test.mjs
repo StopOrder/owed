@@ -108,3 +108,15 @@ test('a client name cut off before its closing bracket is restored from the text
   assert.equal(verifyField(def, { value: 'Dana' }, src).codeValue, 'Dana');
   assert.equal(verifyField(def, { value: 'Bob' }, src).status, 'noquote');
 });
+
+test('a chat year the model invented is ignored when the text has no year', () => {
+  const src = 'Marco: we need it by Dec 4 for the trade fair\nSam: Dec 4 is fine. Payment within one week of delivery, on Dec 11?';
+  const ext = { chat_date: '2023-11-18', delivery_date: { value: '2023-12-04', quote: 'we need it by Dec 4' }, due_date: { value: '2023-12-11', quote: 'Payment within one week of delivery, on Dec 11' } };
+  const { rows } = C.verifyExtraction(ext, src, '2026-11-30');
+  assert.equal(rows.find((r) => r.key === 'delivery_date').value, '2026-12-04');
+  assert.equal(rows.find((r) => r.key === 'due_date').value, '2026-12-11');
+  // a year that is written in the text is still trusted
+  const src2 = 'November 18, 2025\n' + src;
+  const v2 = C.verifyExtraction({ ...ext, chat_date: '2025-11-18' }, src2, '2026-11-30');
+  assert.equal(v2.rows.find((r) => r.key === 'due_date').value, '2025-12-11');
+});
