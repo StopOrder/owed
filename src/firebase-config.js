@@ -10,7 +10,7 @@ export const firebaseConfig = {
 };
 
 // reCAPTCHA v3 site key used by App Check in production (public by design).
-export const RECAPTCHA_SITE_KEY = '';
+export const RECAPTCHA_SITE_KEY = '6LeXiDkuAAAAAOSJuREmU-p3rAeEfouCYpzNLAtT';
 
 // Remote Config defaults. Change them in the Firebase console without redeploying.
 export const REMOTE_DEFAULTS = {

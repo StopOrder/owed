@@ -1,6 +1,6 @@
 // Firebase wiring: App Check (required by AI Logic), AI Logic, Remote Config, anonymous Auth, Firestore.
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaV3Provider, CustomProvider } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from 'firebase/app-check';
 import { getAI, GoogleAIBackend } from 'firebase/ai';
 import { getRemoteConfig, fetchAndActivate, getValue } from 'firebase/remote-config';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
@@ -18,7 +18,7 @@ try {
   if (RECAPTCHA_SITE_KEY || debugToken) {
     initializeAppCheck(app, {
       provider: RECAPTCHA_SITE_KEY
-        ? new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY)
+        ? new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY)
         : new CustomProvider({ getToken: () => Promise.reject(new Error('no provider')) }),
       isTokenAutoRefreshEnabled: true,
     });
