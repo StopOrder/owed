@@ -2,8 +2,10 @@
 //
 // Routing policy (why this app is hybrid, not "cloud with a fallback"):
 //   • A client conversation is private. It is read ON DEVICE by Gemini Nano whenever the browser has it.
-//   • The cloud model is used only when the device has no model, or the text is too long for it —
-//     and never silently: the UI asks first, and "Private mode" turns the cloud off entirely.
+//   • The cloud model is used only when the device has no model, or the text is too long for it.
+//     A conversation text is never sent silently: the UI asks first. A screenshot or a reminder's wording
+//     falls back to the cloud only in a browser without the on-device model, and the result is labelled.
+//     "Private mode" turns the cloud off entirely (and ledger sync with it).
 //   • Every result carries `inferenceSource`, so the user always sees where their words went.
 import { getGenerativeModel, InferenceMode, InferenceSource, Schema } from 'firebase/ai';
 import { ai, remote } from './firebase.js';

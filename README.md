@@ -19,10 +19,10 @@ Those conversations are also private: client names, prices, sometimes bank detai
 | Situation | Where it runs | Why |
 |---|---|---|
 | A normal chat or email (up to ~9,000 characters) | **On device** — Gemini Nano via Firebase AI Logic `PREFER_ON_DEVICE` | Private and free |
-| A screenshot of a chat | **On device** (multimodal Prompt API) | The image never leaves the browser |
+| A screenshot of a chat | **On device** (multimodal Prompt API) | With Gemini Nano the image never leaves the browser |
 | A months-long thread that exceeds the on-device context | **Cloud** — `ONLY_IN_CLOUD`, only after the user clicks "Send this one to the cloud" | The user decides, per document |
-| Browser without Gemini Nano | **Cloud** fallback, clearly labelled | Same feature on every device |
-| **Private mode** switched on | `ONLY_ON_DEVICE` — the cloud is never called | A hard guarantee, not a preference |
+| Browser without Gemini Nano | **Cloud** fallback, clearly labelled (a pasted text still needs the consent click) | Same feature on every device |
+| **Private mode** switched on | `ONLY_ON_DEVICE` — the cloud model is never called, and the ledger is not synced either | A hard guarantee, not a preference |
 
 Every result shows a badge — *Read on this device* or *Read in the cloud* — taken from the SDK's `response.inferenceSource`, so users always know where their words went.
 
@@ -46,7 +46,7 @@ Small on-device models make mistakes. Owed is designed around that:
 | **Firebase AI Logic** (`firebase/ai`) | All inference. `getGenerativeModel(ai, { mode, inCloudParams, onDeviceParams })`, `initializeDeviceModel()`, `generateContent()`, `inferenceSource`. See [`src/ai.js`](src/ai.js). |
 | **App Check** | Protects the Gemini API (enforced for AI Logic). reCAPTCHA Enterprise in production, debug provider locally. |
 | **Remote Config** | `cloud_model` (which Gemini model the cloud path uses) and `on_device_char_limit` (the routing threshold) can be changed without redeploying. |
-| **Authentication** (anonymous) + **Cloud Firestore** | Syncs the ledger. Only the verified terms are stored — **the conversation text is never uploaded**. Rules in [`firestore.rules`](firestore.rules). |
+| **Authentication** (anonymous) + **Cloud Firestore** | Syncs the ledger. Only the verified terms (client, work, amount, dates, revisions, late fee) are stored — **the conversation text is never written to Firestore**. Private mode turns sync off and deletes the synced copy, so the ledger lives in this browser only. Rules in [`firestore.rules`](firestore.rules). |
 
 ## Run it locally
 
@@ -63,7 +63,7 @@ npm test                     # unit tests for the deterministic core
 
 **Your own Firebase project.** Create a project, add a web app, open *AI Logic → Get started* and choose the Gemini Developer API (free tier). Put your web config in [`src/firebase-config.js`](src/firebase-config.js). Enable Anonymous sign-in, create a Firestore database and publish `firestore.rules`. For local development register a debug token under *App Check → Apps → Manage debug tokens* and put it in `.env.local` as `VITE_APPCHECK_DEBUG_TOKEN`.
 
-**Try it.** Click the *Logo design* sample → **Read the terms** → **Add to ledger** → **Write reminder**. Click *Long thread* to see the consent step before the cloud is used. Turn on *Private mode* and try *Long thread* again: it is refused instead of uploaded. Append `?today=2026-12-20` to the URL to move the clock.
+**Try it.** Click the *Logo design* sample → **Read the terms** → **Add to ledger** → **Write reminder**. Click *Long thread* to see the consent step before the cloud is used. Turn on *Private mode* and try *Long thread* again: it is refused instead of uploaded, and the ledger pill changes from *Ledger synced* to *On this device only · sync off* (the synced copy is deleted from Firestore). Append `?today=2026-12-20` to the URL to move the clock.
 
 ## Project layout
 
