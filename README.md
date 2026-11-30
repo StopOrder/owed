@@ -18,7 +18,7 @@ Those conversations are also private: client names, prices, sometimes bank detai
 
 | Situation | Where it runs | Why |
 |---|---|---|
-| A normal chat or email (up to ~9,000 characters) | **On device** — Gemini Nano via Firebase AI Logic `PREFER_ON_DEVICE` | Private, free, works offline |
+| A normal chat or email (up to ~9,000 characters) | **On device** — Gemini Nano via Firebase AI Logic `PREFER_ON_DEVICE` | Private and free |
 | A screenshot of a chat | **On device** (multimodal Prompt API) | The image never leaves the browser |
 | A months-long thread that exceeds the on-device context | **Cloud** — `ONLY_IN_CLOUD`, only after the user clicks "Send this one to the cloud" | The user decides, per document |
 | Browser without Gemini Nano | **Cloud** fallback, clearly labelled | Same feature on every device |
