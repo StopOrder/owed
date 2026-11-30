@@ -99,3 +99,12 @@ test('samples: stored extractions verify against their own text', () => {
     assert.ok(rows.find((r) => r.key === 'amount').value > 0, s.id);
   }
 });
+
+test('a client name cut off before its closing bracket is restored from the text', async () => {
+  const { verifyField, FIELDS } = await import('../src/calc.js');
+  const src = '[10/06/2026, 2:03 PM] Dana (Harbor Leather): Hi!';
+  const def = FIELDS.find((f) => f.key === 'client');
+  assert.equal(verifyField(def, { value: 'Dana (Harbor Leather' }, src).codeValue, 'Dana (Harbor Leather)');
+  assert.equal(verifyField(def, { value: 'Dana' }, src).codeValue, 'Dana');
+  assert.equal(verifyField(def, { value: 'Bob' }, src).status, 'noquote');
+});

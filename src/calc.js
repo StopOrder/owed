@@ -168,7 +168,13 @@ export function verifyField(def, f, source, chatDate) {
   const q = f.quote;
   if (v === null || v === undefined || v === '') return { status: 'missing', note: 'Not agreed in this conversation.' };
   if (def.kind === 'name') { // a name is its own evidence: it must literally appear in the text
-    return quoteInSource(v, source) ? { status: 'ok', note: 'This name appears in your text.', quote: String(v) } : { status: 'noquote', note: 'This name is not in your text, so it was dropped.' };
+    if (!quoteInSource(v, source)) return { status: 'noquote', note: 'This name is not in your text, so it was dropped.' };
+    // Models often cut "Dana (Harbor Leather)" off before the closing bracket. Restore it only if the text has it.
+    let name = String(v).trim();
+    const opens = (name.match(/\(/g) || []).length;
+    const closes = (name.match(/\)/g) || []).length;
+    if (opens === closes + 1 && String(source).includes(name + ')')) name += ')';
+    return { status: 'ok', note: 'This name appears in your text.', quote: name, codeValue: name };
   }
   if (!quoteInSource(q, source)) return { status: 'noquote', note: 'The quote the model gave is not in your text, so this value was dropped.' };
   if (def.kind === 'money') {
